@@ -1,0 +1,178 @@
+// The loudness meter (EBU R128 / ITU-R BS.1770, the "EBU mode" of Tech 3341): momentary and
+// short-term bars, integrated, loudness range and true-peak maximum, in LU relative to the target
+// or in LUFS; EBU +9 or +18 scale; a history of short-term and momentary; programme start, stop,
+// reset. A flow is metered in full with the layout given here.
+
+import { bind, canvasIn, theme, fmtDb, note } from './common.js';
+import { LAYOUT_NAMES } from '../layouts.js';
+
+const TARGETS = [[-23, 'EBU R128 (-23 LUFS)'], [-24, 'ATSC A/85 (-24 LKFS)'], [-16, 'Streaming (-16 LUFS)'], [-14, 'Streaming (-14 LUFS)']];
+
+export default {
+  title: 'Loudness (R128)',
+  defaults: { layout: '2.0', programme: 0, reference: -23, display: 'relative', scale: '9', history: 120, tolerance: 1 },
+  fields: [
+    { key: 'layout', label: 'Layout of the flow (programmes in channel order, e.g. 5.1+2.0)', type: 'text', list: [...LAYOUT_NAMES, '2.0*4', '5.1+2.0'] },
+    { key: 'programme', label: 'Programme (0 = the first)', type: 'number' },
+    { key: 'reference', label: 'Target', type: 'select', options: TARGETS },
+    { key: 'display', label: 'Display', type: 'select', options: [['relative', 'Relative (LU)'], ['absolute', 'Absolute (LUFS)']] },
+    { key: 'scale', label: 'Scale', type: 'select', options: [['9', 'EBU +9'], ['18', 'EBU +18']] },
+    { key: 'tolerance', label: 'Tolerance (± LU)', type: 'number' },
+    { key: 'history', label: 'History (s)', type: 'number' },
+  ],
+
+  create(el, cfg) {
+    el.classList.add('loudness');
+    el.innerHTML = `
+      <div class="ld-nums">
+        <div class="ld-big"><span class="k">M</span><span class="v" data-v="m">-∞</span></div>
+        <div class="ld-big"><span class="k">S</span><span class="v" data-v="s">-∞</span></div>
+        <div class="ld-big main"><span class="k">I</span><span class="v" data-v="i">-∞</span></div>
+        <div class="ld-row"><span class="k">LRA</span><span data-v="lra">-</span></div>
+        <div class="ld-row"><span class="k">TP max</span><span data-v="tp">-∞</span></div>
+        <div class="ld-row"><span class="k" data-v="name"></span><span data-v="dur"></span></div>
+        <div class="ld-buttons">
+          <button data-op="START" title="Start (resume) the measurement">▶</button>
+          <button data-op="STOP" title="Stop (pause) the measurement">❚❚</button>
+          <button data-op="RESET" title="Reset integrated, range and maxima">⟲</button>
+        </div>
+      </div>
+      <div class="ld-graph"></div>`;
+    const graph = canvasIn(el.querySelector('.ld-graph'));
+    const ref = Number(cfg.reference ?? -23);
+    const rel = cfg.display !== 'absolute';
+    const tol = Number(cfg.tolerance ?? 1);
+    const span = cfg.scale === '18' ? [-36, 18] : [-18, 9]; // LU around the target
+    const unit = rel ? 'LU' : 'LUFS';
+    const show = (lufs) => (Number.isFinite(lufs) && lufs !== null ? (rel ? lufs - ref : lufs) : null);
+    const fmt = (lufs) => {
+      const v = show(lufs);
+      return v === null ? '-∞' : (rel && v > 0 ? '+' : '') + v.toFixed(1);
+    };
+    let p = null, lastAt = 0;
+    const hist = []; // [t, short-term, momentary]
+    const pIndex = Number(cfg.programme || 0);
+    const b = bind(cfg, 'full', cfg.target?.kind === 'flow' ? cfg.layout || null : null, (f, v) => {
+      if (f !== 'programmes' || !Array.isArray(v)) return;
+      p = v[pIndex] || null;
+      lastAt = performance.now();
+      if (p) hist.push([lastAt / 1000, p.short_term, p.momentary]);
+      const keep = Number(cfg.history || 120);
+      while (hist.length && hist[0][0] < lastAt / 1000 - keep) hist.shift();
+    });
+    el.querySelectorAll('button[data-op]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        b.source?.command(btn.dataset.op, b.prefix, { programme: pIndex }).catch((e) => alert(e.message));
+      }),
+    );
+    const set = (k, text, cls) => {
+      const e = el.querySelector(`[data-v="${k}"]`);
+      if (!e) return;
+      e.textContent = text;
+      if (cls !== undefined) e.className = `v ${cls}`;
+    };
+    const status = (lufs) => {
+      const v = show(lufs);
+      if (v === null) return '';
+      const d = rel ? v : v - ref;
+      return Math.abs(d) <= tol ? 'ok' : d > tol ? 'over' : 'under';
+    };
+    let t = theme();
+    const themeTimer = setInterval(() => (t = theme()), 2000);
+
+    return {
+      frame() {
+        if (!b.source) return note(el, 'No source: open the settings');
+        const stale = performance.now() - lastAt > 2000;
+        note(el, !p ? (b.source.status === 'open' ? 'waiting for loudness… (no programme? check the layout)' : `${b.source.label()}: ${b.source.status}`) : stale ? 'no data for 2 s' : '');
+        if (p) {
+          set('m', fmt(p.momentary), status(p.momentary));
+          set('s', fmt(p.short_term), status(p.short_term));
+          set('i', fmt(p.integrated), status(p.integrated));
+          set('lra', p.lra === null ? '-' : `${p.lra.toFixed(1)} LU`);
+          set('tp', `${fmtDb(p.max_true_peak_db)} dBTP`);
+          el.querySelector('[data-v="tp"]').className = p.max_true_peak_db > -1 ? 'over' : '';
+          const d = Math.floor(p.duration_s);
+          set('name', `${p.name}${p.running ? '' : ' (stopped)'}`);
+          set('dur', `${Math.floor(d / 3600)}:${String(Math.floor(d / 60) % 60).padStart(2, '0')}:${String(d % 60).padStart(2, '0')}`);
+        }
+        graph.draw((g, w, h) => {
+          const barsW = 52, pad = 14;
+          const y = (lu) => pad + (h - 2 * pad) * (1 - (Math.min(span[1], Math.max(span[0], lu)) - span[0]) / (span[1] - span[0]));
+          g.font = `10px ${t.font}`;
+          g.textBaseline = 'middle';
+          // grid: the scale's marks, the target and its tolerance
+          const step = span[1] - span[0] > 30 ? 6 : 3;
+          for (let lu = span[0]; lu <= span[1]; lu += step) {
+            g.fillStyle = t.faint;
+            g.fillRect(barsW, y(lu), w - barsW, 1);
+            g.fillStyle = t.dim;
+            g.textAlign = 'right';
+            g.fillText(rel ? (lu > 0 ? '+' : '') + lu : String(lu + ref), barsW - 30, y(lu));
+          }
+          g.fillStyle = t.ok;
+          g.globalAlpha = 0.15;
+          g.fillRect(barsW, y(tol), w - barsW, y(-tol) - y(tol));
+          g.globalAlpha = 1;
+          g.fillRect(barsW, y(0), w - barsW, 1);
+          // M and S bars
+          const bar = (x, lufs, label) => {
+            const v = show(lufs);
+            const lu = v === null ? span[0] : rel ? v : v - ref;
+            g.fillStyle = t.track;
+            g.fillRect(x, pad, 10, h - 2 * pad);
+            g.fillStyle = lu > tol ? t.over : lu >= -tol ? t.ok : t.accent;
+            g.fillRect(x, y(lu), 10, y(span[0]) - y(lu));
+            g.fillStyle = t.dim;
+            g.textAlign = 'center';
+            g.fillText(label, x + 5, h - 5);
+          };
+          bar(barsW - 26, p?.momentary, 'M');
+          bar(barsW - 13, p?.short_term, 'S');
+          // history: short-term (line), momentary (faint)
+          const keep = Number(cfg.history || 120);
+          const now = performance.now() / 1000;
+          const x = (ts) => barsW + 4 + (w - barsW - 8) * (1 - (now - ts) / keep);
+          const line = (k, colour, width) => {
+            g.strokeStyle = colour;
+            g.lineWidth = width;
+            g.beginPath();
+            let on = false;
+            for (const hpt of hist) {
+              const v = show(hpt[k]);
+              if (v === null) {
+                on = false;
+                continue;
+              }
+              const yy = y(rel ? v : v - ref);
+              on ? g.lineTo(x(hpt[0]), yy) : g.moveTo(x(hpt[0]), yy);
+              on = true;
+            }
+            g.stroke();
+          };
+          line(2, t.dim, 1);
+          line(1, t.accent, 2);
+          if (p && Number.isFinite(p.integrated) && p.integrated !== null) {
+            const v = show(p.integrated);
+            g.setLineDash([4, 4]);
+            g.strokeStyle = t.fg;
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(barsW, y(rel ? v : v - ref));
+            g.lineTo(w, y(rel ? v : v - ref));
+            g.stroke();
+            g.setLineDash([]);
+          }
+          g.fillStyle = t.dim;
+          g.textAlign = 'right';
+          g.fillText(`${unit} · ${keep} s`, w - 4, 7);
+        });
+      },
+      destroy() {
+        clearInterval(themeTimer);
+        b.release();
+        graph.destroy();
+      },
+    };
+  },
+};
