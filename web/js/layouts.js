@@ -20,25 +20,33 @@ export const LAYOUTS = {
 export const LAYOUT_NAMES = Object.keys(LAYOUTS);
 
 /**
- * The programmes a layout spec makes of a flow, in channel order, as the meter splits it
- * (mxl-audio-meter `layout::groups`): `5.1+2.0`, `2.0*4` (or `2.0x4`). Each `{ name, first, count }`,
- * `first` 0-based; an unknown name ends the list (the meter refuses the spec).
+ * A layout spec as the meter reads it (mxl-audio-meter `layout::groups`): programmes in channel
+ * order, `+` between them, `*N` (or `xN`) to repeat one. `{ programmes: [{ name, first, count }],
+ * channels, error }`, `first` 0-based; an empty spec is automatic (no programmes, no error).
  */
-export function programmesOf(spec) {
-  const out = [];
+export function parseLayout(spec) {
+  const programmes = [];
   let first = 0;
-  for (const raw of String(spec || '').split('+')) {
+  const text = String(spec || '').trim();
+  if (!text) return { programmes, channels: 0, error: null };
+  for (const raw of text.split('+')) {
     const item = raw.trim();
-    if (!item) continue;
-    const m = item.match(/^([^*x]+)(?:[*x]\s*(\d+))?$/);
+    const m = item.match(/^([^*x]+?)\s*(?:[*x]\s*(\d+))?$/);
     const name = m?.[1].trim();
-    const times = m?.[2] ? Number(m[2]) : 1;
-    const speakers = LAYOUTS[name];
-    if (!speakers) break;
+    if (!item || !m) return { programmes, channels: first, error: `'${item}' is not a layout (a name, optionally *N)` };
+    if (!LAYOUTS[name]) return { programmes, channels: first, error: `unknown layout '${name}': ${LAYOUT_NAMES.join(' ')}` };
+    const times = m[2] ? Number(m[2]) : 1;
+    if (times < 1) return { programmes, channels: first, error: `'${item}': repeat at least once` };
     for (let i = 0; i < times; i++) {
-      out.push({ name, first, count: speakers.length });
-      first += speakers.length;
+      programmes.push({ name, first, count: LAYOUTS[name].length });
+      first += LAYOUTS[name].length;
     }
   }
-  return out;
+  return { programmes, channels: first, error: null };
+}
+
+/** The programmes of a spec, or none when it is not valid. */
+export function programmesOf(spec) {
+  const p = parseLayout(spec);
+  return p.error ? [] : p.programmes;
 }

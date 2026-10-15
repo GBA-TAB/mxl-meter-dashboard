@@ -4,7 +4,31 @@
 // reset. A flow is metered in full with the layout given here.
 
 import { bind, canvasIn, theme, fmtDb, note } from './common.js';
-import { LAYOUT_NAMES, programmesOf } from '../layouts.js';
+import { LAYOUTS, LAYOUT_NAMES, parseLayout, programmesOf } from '../layouts.js';
+
+const chans = (p) => (p.count === 1 ? `ch ${p.first + 1}` : `ch ${p.first + 1}–${p.first + p.count}`);
+const ex = (spec) => `<span data-example="${spec}">${spec}</span>`;
+
+// the layout's rules for the operator: what the field means, its grammar, the names, examples
+const LAYOUT_HELP = `
+<p><b>What it is.</b> How the flow's channels form programmes, in channel order. Each programme is
+measured on its own (ITU-R BS.1770: surrounds weighted +1.5 dB, the LFE not counted).</p>
+<p><b>How to type it.</b> A layout name; <code>+</code> puts the next programme on the following
+channels; <code>*N</code> (or <code>xN</code>) repeats one N times. Spaces do not matter.</p>
+<table><tr><th>name</th><th>channels, in order</th></tr>
+${LAYOUT_NAMES.map((n) => `<tr><td>${ex(n)}</td><td>${LAYOUTS[n].map((s) => s.label).join(' ')}</td></tr>`).join('')}
+</table>
+<table><tr><th>example</th><th>gives</th></tr>
+<tr><td>${ex('2.0')}</td><td>stereo on ch 1–2</td></tr>
+<tr><td>${ex('2.0*4')}</td><td>four pairs: 1–2, 3–4, 5–6, 7–8</td></tr>
+<tr><td>${ex('5.1+2.0')}</td><td>5.1 on ch 1–6, stereo on 7–8</td></tr>
+<tr><td>${ex('5.1+2.0*2')}</td><td>5.1 on 1–6, then pairs 7–8 and 9–10</td></tr>
+<tr><td>${ex('1.0*8')}</td><td>eight mono programmes</td></tr>
+</table>
+<p><b>Rules.</b> The layout may use fewer channels than the flow has: the rest is not measured.
+It may not use more: the meter refuses it. Empty: automatic (1 channel = 1.0, 2 = 2.0, more =
+no programme). Click an example to use it.</p>`;
+
 
 const TARGETS = [[-23, 'EBU R128 (-23 LUFS)'], [-24, 'ATSC A/85 (-24 LKFS)'], [-16, 'Streaming (-16 LUFS)'], [-14, 'Streaming (-14 LUFS)']];
 
@@ -12,26 +36,40 @@ export default {
   title: 'Loudness (R128)',
   defaults: { layout: '2.0', programme: 0, reference: -23, display: 'relative', scale: '9', history: 120, tolerance: 1 },
   fields: [
-    { key: 'layout', label: 'Layout of the flow (programmes in channel order: 5.1+2.0, 2.0*4 for four pairs)', type: 'text', list: [...LAYOUT_NAMES, '2.0*2', '2.0*4', '2.0*8', '5.1+2.0', '5.1+2.0*2'] },
+    {
+      key: 'layout',
+      label: 'Layout of the flow',
+      type: 'text',
+      list: [...LAYOUT_NAMES, '2.0*2', '2.0*4', '2.0*8', '5.1+2.0', '5.1+2.0*2'],
+      help: LAYOUT_HELP,
+      check: (v) => {
+        const r = parseLayout(v);
+        if (r.error) return { bad: true, text: r.error };
+        if (!r.programmes.length) return { text: 'automatic: 1 channel = 1.0, 2 = 2.0, more = no programme' };
+        const n = r.programmes.length;
+        return { text: `${n} programme${n > 1 ? 's' : ''} on ${r.channels} channels: ${r.programmes.map((p) => `${p.name} ${chans(p)}`).join(', ')}` };
+      },
+    },
     {
       key: 'programme',
       label: 'Programme (the channels measured)',
       type: 'select',
+      help: '<p>The programme this meter shows, from the layout above: change the layout to get other choices. Start, stop and reset act on this programme only; the others keep measuring.</p>',
       numeric: true,
       optionsFrom: {
         key: 'layout',
         options: (spec) => {
           const ps = programmesOf(spec);
           if (!ps.length) return [['0', 'the first (check the layout)']];
-          return ps.map((p, i) => [String(i), `${p.name} · ${p.count === 1 ? `ch ${p.first + 1}` : `ch ${p.first + 1}–${p.first + p.count}`}`]);
+          return ps.map((p, i) => [String(i), `${p.name} · ${chans(p)}`]);
         },
       },
     },
-    { key: 'reference', label: 'Target', type: 'select', options: TARGETS },
-    { key: 'display', label: 'Display', type: 'select', options: [['relative', 'Relative (LU)'], ['absolute', 'Absolute (LUFS)']] },
-    { key: 'scale', label: 'Scale', type: 'select', options: [['9', 'EBU +9'], ['18', 'EBU +18']] },
-    { key: 'tolerance', label: 'Tolerance (± LU)', type: 'number' },
-    { key: 'history', label: 'History (s)', type: 'number' },
+    { key: 'reference', label: 'Target', type: 'select', options: TARGETS, help: '<p>The loudness the programme should have. 0 LU on the meter is this target; the numbers turn green within the tolerance, red above, blue below.</p>' },
+    { key: 'display', label: 'Display', type: 'select', options: [['relative', 'Relative (LU)'], ['absolute', 'Absolute (LUFS)']], help: '<p><b>Relative:</b> LU from the target (0 = on target, −3 = 3 dB too quiet). <b>Absolute:</b> LUFS as measured.</p>' },
+    { key: 'scale', label: 'Scale', type: 'select', options: [['9', 'EBU +9'], ['18', 'EBU +18']], help: '<p>The span of the bars and history (EBU Tech 3341). <b>+9:</b> −18 to +9 LU around the target, for programme near target. <b>+18:</b> −36 to +18 LU, for quiet or wide-ranging sources. Below the scale, a ▼ marks the bars and the level is written under the graph.</p>' },
+    { key: 'tolerance', label: 'Tolerance (± LU)', type: 'number', help: '<p>How far from the target still counts as on target (the green band). R128 delivery: ±1 LU for live, ±0.5 LU for file-based (0.5).</p>' },
+    { key: 'history', label: 'History (s)', type: 'number', help: '<p>The seconds of short-term (line) and momentary (faint) shown across the graph.</p>' },
   ],
 
   create(el, cfg) {

@@ -229,6 +229,33 @@ function field(f, value) {
     return wrap;
   }
   wrap.innerHTML = `<label for="${id}">${f.label}</label>`;
+  // the field's rules, one click away (an operator types layouts, not code)
+  let help = null;
+  if (f.help) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'help-btn';
+    btn.textContent = '?';
+    btn.title = 'How to fill this in';
+    btn.setAttribute('aria-expanded', 'false');
+    wrap.querySelector('label').appendChild(btn);
+    help = document.createElement('div');
+    help.className = 'help';
+    help.hidden = true;
+    help.innerHTML = f.help;
+    btn.onclick = () => {
+      help.hidden = !help.hidden;
+      btn.setAttribute('aria-expanded', String(!help.hidden));
+    };
+    // an example in the help fills the field
+    help.addEventListener('click', (e) => {
+      const ex = e.target.closest('[data-example]');
+      if (!ex) return;
+      const input = document.getElementById(id);
+      input.value = ex.dataset.example;
+      input.dispatchEvent(new Event('input'));
+    });
+  }
   let input;
   if (f.type === 'select') {
     input = document.createElement('select');
@@ -249,6 +276,20 @@ function field(f, value) {
   }
   input.id = id;
   wrap.appendChild(input);
+  // a live reading of what is typed: what it means, or what is wrong with it
+  if (f.check) {
+    const line = document.createElement('div');
+    line.className = 'check-line';
+    const update = () => {
+      const r = f.check(input.value);
+      line.textContent = r.text;
+      line.classList.toggle('bad', !!r.bad);
+    };
+    input.addEventListener('input', update);
+    update();
+    wrap.appendChild(line);
+  }
+  if (help) wrap.appendChild(help);
   return wrap;
 }
 

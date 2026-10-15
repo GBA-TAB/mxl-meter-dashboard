@@ -120,6 +120,17 @@ dialog h2 { margin: 0 0 12px; font-size: 16px; }
 dialog label { display: block; margin: 10px 0 2px; font-size: 12px; color: var(--fg-dim); }
 dialog label.check { display: flex; gap: 8px; align-items: center; color: var(--fg); font-size: 14px; }
 dialog input:not([type="checkbox"]), dialog select { width: 100%; }
+dialog .help-btn { margin-left: 6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--track); color: var(--fg-dim); font-size: 11px; line-height: 16px; cursor: pointer; vertical-align: 1px; }
+dialog .help-btn[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+dialog .help { margin: 6px 0 2px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--track); border-radius: 6px; font-size: 12.5px; line-height: 1.45; max-width: 60ch; }
+dialog .help p { margin: 0 0 6px; }
+dialog .help table { border-collapse: collapse; margin: 4px 0 8px; }
+dialog .help td, dialog .help th { padding: 2px 10px 2px 0; text-align: left; vertical-align: top; }
+dialog .help th { color: var(--fg-dim); font-weight: 500; }
+dialog .help code, dialog .help [data-example] { font-family: var(--font-mono); font-size: 12px; }
+dialog .help [data-example] { color: var(--accent); cursor: pointer; text-decoration: underline dotted; }
+dialog .check-line { margin-top: 3px; font-size: 12px; color: var(--ok); }
+dialog .check-line.bad { color: var(--over); }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 16px 0 0; }
 
 @media (max-width: 700px) {
