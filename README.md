@@ -28,7 +28,11 @@ section 3.
   - relative (LU) or absolute (LUFS) against a target (R128 -23, A/85 -24, streaming -16 / -14);
   - EBU +9 or +18 scale;
   - a history of short-term and momentary;
-  - start, stop and reset of the measurement.
+  - start, stop and reset of the measurement;
+  - the layout splits the flow into programmes (`2.0*4`: four pairs, `5.1+2.0`), and the
+    Programme setting lists them by channels ("2.0 · ch 3–4");
+  - a programme quieter than the scale's foot is marked there (▼ and its value), not drawn as an
+    empty bar.
 - **Audio grid:** a filter picks flows by label, and hovering a cell names it.
 - **Speaker layout:** 1.0 to 7.1.4; the LFE is shown below the circle.
 

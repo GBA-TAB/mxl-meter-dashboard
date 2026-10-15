@@ -18,3 +18,27 @@ export const LAYOUTS = {
 };
 
 export const LAYOUT_NAMES = Object.keys(LAYOUTS);
+
+/**
+ * The programmes a layout spec makes of a flow, in channel order, as the meter splits it
+ * (mxl-audio-meter `layout::groups`): `5.1+2.0`, `2.0*4` (or `2.0x4`). Each `{ name, first, count }`,
+ * `first` 0-based; an unknown name ends the list (the meter refuses the spec).
+ */
+export function programmesOf(spec) {
+  const out = [];
+  let first = 0;
+  for (const raw of String(spec || '').split('+')) {
+    const item = raw.trim();
+    if (!item) continue;
+    const m = item.match(/^([^*x]+)(?:[*x]\s*(\d+))?$/);
+    const name = m?.[1].trim();
+    const times = m?.[2] ? Number(m[2]) : 1;
+    const speakers = LAYOUTS[name];
+    if (!speakers) break;
+    for (let i = 0; i < times; i++) {
+      out.push({ name, first, count: speakers.length });
+      first += speakers.length;
+    }
+  }
+  return out;
+}

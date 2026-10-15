@@ -4,7 +4,7 @@
 // reset. A flow is metered in full with the layout given here.
 
 import { bind, canvasIn, theme, fmtDb, note } from './common.js';
-import { LAYOUT_NAMES } from '../layouts.js';
+import { LAYOUT_NAMES, programmesOf } from '../layouts.js';
 
 const TARGETS = [[-23, 'EBU R128 (-23 LUFS)'], [-24, 'ATSC A/85 (-24 LKFS)'], [-16, 'Streaming (-16 LUFS)'], [-14, 'Streaming (-14 LUFS)']];
 
@@ -12,8 +12,21 @@ export default {
   title: 'Loudness (R128)',
   defaults: { layout: '2.0', programme: 0, reference: -23, display: 'relative', scale: '9', history: 120, tolerance: 1 },
   fields: [
-    { key: 'layout', label: 'Layout of the flow (programmes in channel order, e.g. 5.1+2.0)', type: 'text', list: [...LAYOUT_NAMES, '2.0*4', '5.1+2.0'] },
-    { key: 'programme', label: 'Programme (0 = the first)', type: 'number' },
+    { key: 'layout', label: 'Layout of the flow (programmes in channel order: 5.1+2.0, 2.0*4 for four pairs)', type: 'text', list: [...LAYOUT_NAMES, '2.0*2', '2.0*4', '2.0*8', '5.1+2.0', '5.1+2.0*2'] },
+    {
+      key: 'programme',
+      label: 'Programme (the channels measured)',
+      type: 'select',
+      numeric: true,
+      optionsFrom: {
+        key: 'layout',
+        options: (spec) => {
+          const ps = programmesOf(spec);
+          if (!ps.length) return [['0', 'the first (check the layout)']];
+          return ps.map((p, i) => [String(i), `${p.name} · ${p.count === 1 ? `ch ${p.first + 1}` : `ch ${p.first + 1}–${p.first + p.count}`}`]);
+        },
+      },
+    },
     { key: 'reference', label: 'Target', type: 'select', options: TARGETS },
     { key: 'display', label: 'Display', type: 'select', options: [['relative', 'Relative (LU)'], ['absolute', 'Absolute (LUFS)']] },
     { key: 'scale', label: 'Scale', type: 'select', options: [['9', 'EBU +9'], ['18', 'EBU +18']] },
@@ -123,6 +136,15 @@ export default {
             g.fillRect(x, pad, 10, h - 2 * pad);
             g.fillStyle = lu > tol ? t.over : lu >= -tol ? t.ok : t.accent;
             g.fillRect(x, y(lu), 10, y(span[0]) - y(lu));
+            if (v !== null && lu < span[0]) {
+              // below the scale: a mark at its foot, not an empty bar
+              g.fillStyle = t.accent;
+              g.beginPath();
+              g.moveTo(x, h - pad - 7);
+              g.lineTo(x + 10, h - pad - 7);
+              g.lineTo(x + 5, h - pad);
+              g.fill();
+            }
             g.fillStyle = t.dim;
             g.textAlign = 'center';
             g.fillText(label, x + 5, h - 5);
@@ -166,6 +188,15 @@ export default {
           g.fillStyle = t.dim;
           g.textAlign = 'right';
           g.fillText(`${unit} · ${keep} s`, w - 4, 7);
+          // a programme quieter than the scale's foot reads as dead: say where it is
+          const st = show(p?.short_term ?? p?.momentary);
+          if (st !== null && (rel ? st : st - ref) < span[0]) {
+            g.fillStyle = t.accent;
+            g.textAlign = 'center';
+            const at = `${(rel && st > 0 ? '+' : '') + st.toFixed(1)} ${unit}`;
+            const hint = cfg.scale === '18' ? '' : ' · EBU +18 shows it';
+            g.fillText(`▼ below the scale: ${at}${hint}`, barsW + (w - barsW) / 2, h - pad - 8);
+          }
         });
       },
       destroy() {

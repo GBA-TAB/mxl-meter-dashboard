@@ -232,7 +232,7 @@ function field(f, value) {
   let input;
   if (f.type === 'select') {
     input = document.createElement('select');
-    for (const [v, l] of f.options) input.add(new Option(l, v));
+    for (const [v, l] of f.options || []) input.add(new Option(l, v));
     input.value = String(value ?? '');
   } else {
     input = document.createElement('input');
@@ -256,7 +256,7 @@ function readField(f) {
   const input = document.getElementById(`f-${f.key}`);
   if (!input) return undefined;
   if (f.type === 'checkbox') return input.checked;
-  if (f.type === 'number') return input.value === '' ? null : Number(input.value);
+  if (f.type === 'number' || f.numeric) return input.value === '' ? null : Number(input.value);
   return input.value;
 }
 
@@ -304,6 +304,22 @@ function settings(w) {
     ssel.onchange = () => fillTargets(tsel, ssel.value, null);
   }
   for (const f of type.fields || []) box.appendChild(field(f, cfg[f.key]));
+  // a select whose options follow another field (the loudness programme follows the layout)
+  for (const f of (type.fields || []).filter((f) => f.optionsFrom)) {
+    const sel = document.getElementById(`f-${f.key}`);
+    const dep = document.getElementById(`f-${f.optionsFrom.key}`);
+    const refill = () => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      for (const [v, l] of f.optionsFrom.options(dep.value)) sel.add(new Option(l, v));
+      if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+    };
+    refill();
+    sel.value = String(cfg[f.key] ?? sel.value);
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+    dep.addEventListener('input', refill);
+    dep.addEventListener('change', refill);
+  }
   const dlg = $('#settings');
   dlg.onclose = () => {
     if (dlg.returnValue !== 'ok') return;
