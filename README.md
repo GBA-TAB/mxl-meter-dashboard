@@ -47,6 +47,10 @@ the ballistics at the display's frame rate. See [web/js/scales.js](web/js/scales
   - **Add widget** adds a widget to the board;
   - drag a widget's title bar to move it, its corner to resize it;
   - ⚙ opens a widget's settings: the meter, what it meters, the scale, and so on;
+  - **?** beside a setting opens its rules: the layout's grammar, the layout names with their
+    channel order, and examples that fill the field when clicked;
+  - a line under a typed setting reads it back ("2 programmes on 8 channels: 5.1 ch 1–6, 2.0 ch
+    7–8") or names the mistake;
   - ✕ removes the widget.
 
   Changes are saved as you go.
