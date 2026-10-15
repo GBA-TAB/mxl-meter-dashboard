@@ -33,7 +33,12 @@ section 3.
     Programme setting lists them by channels ("2.0 · ch 3–4");
   - a programme quieter than the scale's foot is marked there (▼ and its value), not drawn as an
     empty bar.
-- **Audio grid:** a filter picks flows by label, and hovering a cell names it.
+- **Audio grid:**
+  - a filter picks flows by label: commas for any of several terms, `!` to leave some out
+    (`!(2110 in), !music`);
+  - two views: rows (a labelled row per flow) and tiles (a flow per tile, as wide as its channels,
+    packed: a 2110 pool of 256 receivers at a glance);
+  - hovering a cell names the flow and channel.
 - **Speaker layout:** 1.0 to 7.1.4; the LFE is shown below the circle.
 
 A widget meters a meter's slot (IS-05) or any audio flow of its domain, and the page asks the
