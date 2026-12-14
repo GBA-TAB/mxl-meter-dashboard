@@ -72,6 +72,9 @@ body.editing .edit-only { display: inline-block; }
 
 body.kiosk #bar { display: none; }
 
+.notice { margin: 12px 16px 0; padding: 6px 10px; font-size: 13px; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.notice[hidden] { display: none; }
+
 #board { position: relative; margin: 12px 16px; }
 body.kiosk #board { margin: 6px; }
 

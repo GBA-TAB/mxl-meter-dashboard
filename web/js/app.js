@@ -1,8 +1,10 @@
 // The dashboard page: dashboards of widgets on a 24-column grid, saved on the server and shared;
 // an edit mode to add, arrange (drag the title, the corner grip to resize) and configure widgets;
-// a kiosk mode (?kiosk=1) for wall displays. Every widget is drawn in one animation loop.
+// a kiosk mode (?kiosk=1) for wall displays; one meter's view (?source=<id>), unsaved until the
+// operator names it. Every widget is drawn in one animation loop.
 
 import { loadCatalogue, catalogueOf, sourceById, allSources } from './sources.js';
+import { sourceDashboard } from './sourceview.js';
 import bars from './widgets/bars.js';
 import loudness from './widgets/loudness.js';
 import grid from './widgets/grid.js';
@@ -23,6 +25,7 @@ let name = null;
 let dash = null;
 const live = new Map(); // widget id -> { el, inst }
 let editing = false;
+let unsaved = null; // one meter's view (?source=): {id, label}, until it is saved under a name
 
 // ── storage ──
 
@@ -52,11 +55,24 @@ async function listDashboards() {
   const sel = $('#dash-select');
   sel.innerHTML = '';
   const all = names.some((n) => n.name === name) || !name ? names : [...names, { name, title: dash?.title || name }];
+  if (unsaved) sel.add(new Option(`${dash?.title || unsaved.label} (not saved)`, '', false, true));
   for (const n of all) sel.add(new Option(n.title || n.name, n.name, false, n.name === name));
+}
+
+/** A message over the board (an unknown meter...); empty: none. */
+function notice(text) {
+  const el = $('#notice');
+  el.textContent = text || '';
+  el.hidden = !text;
 }
 
 let saveTimer = null;
 function save() {
+  // one meter's view is written only once it has a name (Save)
+  if (unsaved) {
+    $('#saved').textContent = 'not saved';
+    return;
+  }
   $('#saved').textContent = '…';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
@@ -86,6 +102,9 @@ function uid() {
 }
 
 async function open(n) {
+  unsaved = null;
+  notice('');
+  $('#dash-save').hidden = true;
   name = n;
   store.set('mxl-meter-dashboard:last', n);
   let doc = null;
@@ -100,9 +119,63 @@ async function open(n) {
   document.title = `${dash.title || n} · Meters`;
   const url = new URL(location.href);
   url.searchParams.set('d', n);
+  url.searchParams.delete('source');
   history.replaceState(null, '', url);
   render();
   listDashboards();
+}
+
+/** One meter's view: built when its init arrives (its slots), shown at once, stored nowhere. */
+function openSource(c) {
+  unsaved = { id: c.id, label: c.label };
+  name = null;
+  dash = { title: c.label, widgets: [] };
+  document.title = `${c.label} · Meters`;
+  $('#dash-save').hidden = false;
+  $('#saved').textContent = 'not saved';
+  render();
+  listDashboards();
+  notice(`waiting for ${c.label}…`);
+  // once: a later init (a reconnect) leaves the operator's arrangement alone
+  let built = false;
+  let off = null;
+  off = sourceById(c.id).onInit((init) => {
+    if (built) return;
+    built = true;
+    off?.();
+    // the operator may have left for another dashboard, or begun one, meanwhile
+    if (unsaved?.id !== c.id || dash.widgets.length) return;
+    notice('');
+    const title = dash.title;
+    dash = sourceDashboard(c, init, uid);
+    dash.title = title;
+    render();
+  });
+  if (built) off(); // init was there already
+}
+
+/** Keeps one meter's view as a dashboard of its own, under the name the operator gives. */
+function saveAs() {
+  const title = prompt('Save this view as the dashboard', dash.title || unsaved?.label || '');
+  if (!title) return;
+  const n = slug(title);
+  if (names.some((x) => x.name === n) && !confirm(`A dashboard "${n}" exists. Replace it for everyone?`)) return;
+  unsaved = null;
+  $('#dash-save').hidden = true;
+  notice('');
+  name = n;
+  dash.title = title;
+  document.title = `${title} · Meters`;
+  store.set('mxl-meter-dashboard:last', n);
+  const url = new URL(location.href);
+  url.searchParams.set('d', n);
+  url.searchParams.delete('source');
+  history.replaceState(null, '', url);
+  save();
+}
+
+function slug(title) {
+  return title.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64) || uid();
 }
 
 // ── widgets ──
@@ -411,7 +484,10 @@ function toolbar() {
   $('#dash-new').onclick = () => {
     const title = prompt('Name of the new dashboard');
     if (!title) return;
-    const n = title.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64) || uid();
+    const n = slug(title);
+    unsaved = null;
+    $('#dash-save').hidden = true;
+    notice('');
     name = n;
     dash = { title, widgets: [] };
     render();
@@ -427,13 +503,20 @@ function toolbar() {
     save();
     setTimeout(listDashboards, 600);
   };
+  $('#dash-save').onclick = saveAs;
   $('#dash-delete').onclick = async () => {
+    // an unsaved view has nothing on the server: leaving it is enough
+    if (unsaved) {
+      if (confirm(`Close the unsaved view of ${unsaved.label}?`)) open(names[0]?.name || 'main');
+      return;
+    }
     if (!confirm(`Delete the dashboard "${dash.title || name}" for everyone?`)) return;
     await fetch(`/api/dashboards/${name}`, { method: 'DELETE' });
     await listDashboards();
     open(names[0]?.name || 'main');
   };
-  $('#kiosk').onclick = () => window.open(`?d=${encodeURIComponent(name)}&kiosk=1`, '_blank');
+  $('#kiosk').onclick = () =>
+    window.open(unsaved ? `?source=${encodeURIComponent(unsaved.id)}&kiosk=1` : `?d=${encodeURIComponent(name)}&kiosk=1`, '_blank');
 }
 
 function showSources() {
@@ -472,7 +555,14 @@ async function boot() {
   setInterval(loadCatalogue, 15000);
   setInterval(showSources, 1000);
   await listDashboards();
-  await open(params.get('d') || store.get('mxl-meter-dashboard:last') || names[0]?.name || 'main');
+  // ?source=<id>: one meter (a registry meter's id is its IS-04 Device id), from its ui-meters control
+  const want = params.get('source');
+  const c = want && catalogueOf().find((x) => x.id === want);
+  if (c) openSource(c);
+  else {
+    await open(params.get('d') || store.get('mxl-meter-dashboard:last') || names[0]?.name || 'main');
+    if (want) notice(`meter ${want} not in the registry`);
+  }
   requestAnimationFrame(loop);
 }
 
