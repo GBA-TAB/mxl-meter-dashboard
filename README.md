@@ -60,6 +60,10 @@ the ballistics at the display's frame rate. See [web/js/scales.js](web/js/scales
 
   Changes are saved as you go.
 - **Kiosk** opens the dashboard alone, without the bar: `?d=<name>&kiosk=1`.
+- **One meter:** `?source=<id>` (a registry meter's id is its IS-04 Device id: the href of the
+  meter's `urn:x-mxl:control:ui-meters/v1.0` control) opens a view of that meter alone, its bars
+  and loudness per slot, titled with its label and not saved until **Save** names it; an unknown
+  id says so above the usual dashboard.
 - Phones show the widgets one under another.
 
 ## Server
